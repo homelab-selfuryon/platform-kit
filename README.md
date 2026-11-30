@@ -13,10 +13,15 @@ team gets as versioned dependencies instead of writing it itself.
 2. **devenv module** (`devenv/rust-app.nix`): the developer shell and CI contract of a Rust app:
    toolchain, CUE, treefmt, git hooks, local Postgres, `devenv test`.
 
-How it fits: [`rust-app-template`](https://github.com/homelab-selfuryon/rust-app-template) uses both (the apps also build their image from their own `Containerfile`);
-the reusable workflows in `github-workflows` call `cue export` on an app's `deploy/`; the platform
-side (`platform-components`, `gitops`) provides the cluster-side names the render refers to. The
-interface is described in `meta/delivery.md` ("App contract", "Cluster-side names").
+How it fits:
+
+- [`rust-app-template`](https://github.com/homelab-selfuryon/rust-app-template) uses both; the apps
+  build their image from their own `Containerfile`.
+- The reusable workflows in `github-workflows` call `cue export` on an app's `deploy/`.
+- The platform side (`platform-components`, `gitops`) provides the cluster-side names the render
+  refers to.
+
+The interface is in `meta/delivery.md` ("App contract", "Cluster-side names").
 
 ## The CUE module
 
@@ -95,16 +100,24 @@ Mount points in the container:
 | `/var/run/secrets/kube-api/{token,ca.crt}` | token for the kube-apiserver (its default audience) and the cluster CA (`kubeAPI`)     |
 
 Environment variables set by the platform (a `deploy.cue` `env` entry may not use these names):
-`PORT`, `APP_ENV`, `APP_VERSION`; `AUTH_AUDIENCE` (= app name) and `AUTH_ALLOWED_SUBJECTS`
-(`system:serviceaccount:<ns>:<service>` of every `allowFrom` entry) when `allowFrom` is not empty;
-`<CALLEE>_URL` (`http://<callee>.<namespace>.svc.cluster.local`) for every entry of `calls`.
 
-Environments (`env/env.cue`): preview 1 replica, namespace `<team>-pr-<n>`, host
-`<svc>-pr-<n>.preview.<domain>`; staging 1 replica, `<team>-staging`, `<svc>.staging.<domain>`; prod 2
-replicas and a PodDisruptionBudget, `<team>-prod`, `<svc>.<domain>`. The domain is alpha-01's
-`homelab.ys7.me`. An app that `calls` another one in `preview` calls the staging instance (there is
-no sibling in a preview namespace); the callee's allowlist does not name preview namespaces, so such a
-call is refused.
+| Variable                                 | When                  | Value                                                          |
+| ---------------------------------------- | --------------------- | -------------------------------------------------------------- |
+| `PORT`, `APP_ENV`, `APP_VERSION`         | always                |                                                                |
+| `AUTH_AUDIENCE`, `AUTH_ALLOWED_SUBJECTS` | `allowFrom` not empty | the app name; `system:serviceaccount:<ns>:<service>` per entry |
+| `<CALLEE>_URL`                           | each entry of `calls` | `http://<callee>.<namespace>.svc.cluster.local`                |
+
+Environments (`env/env.cue`), with alpha-01's domain `homelab.ys7.me`:
+
+| Environment | Replicas      | Namespace        | Host                            |
+| ----------- | ------------- | ---------------- | ------------------------------- |
+| `preview`   | 1             | `<team>-pr-<n>`  | `<svc>-pr-<n>.preview.<domain>` |
+| `staging`   | 1             | `<team>-staging` | `<svc>.staging.<domain>`        |
+| `prod`      | 2, with a PDB | `<team>-prod`    | `<svc>.<domain>`                |
+
+An app that `calls` another one in `preview` calls the staging instance: there is no sibling in a
+preview namespace. The callee's allowlist does not name preview namespaces, so such a call is
+refused.
 
 Why the CRDs are in `crd/` and not generated: none of the CUE central registry modules exist for
 Cilium, Gateway API, CloudNativePG or the Secrets Store CSI driver, and the generated schemas of the full
@@ -168,17 +181,23 @@ imports:
   - platform-kit/devenv/rust-app.nix # or cue.nix / base.nix for repositories without Rust
 ```
 
-and a `devenv.nix` that can be empty. (Importing a file of an input as `<input>/<path>.nix` works in the
-devenv of nixpkgs, 2.4.0; importing a remote `devenv.yaml` needs 2.4.1.) Renovate bumps the `platform-kit`
-URL tag; it has no devenv manager for `devenv.lock`, so run `devenv update` (a scheduled workflow is
-planned).
+and a `devenv.nix` that can be empty.
+
+- Renovate bumps the `platform-kit` tag in the URL.
+- `devenv.lock` is refreshed by the weekly `devenv-update` workflow from `github-workflows`, as a PR
+  (Renovate has no devenv manager).
+- Importing a file of an input as `<input>/<path>.nix` works in the devenv of nixpkgs (2.4.0);
+  importing a remote `devenv.yaml` needs 2.4.1.
 
 ### CUE version
 
-`platformKit.cue.version` (default `"0.18.0"`) selects the upstream release binary
-(`devenv/cue-release.nix`: per-system tarball from the GitHub releases with fixed hashes). `platformKit.cue.version = null;` uses the CUE of nixpkgs. A version that is
-not listed needs `platformKit.cue.hashes = { x86_64-linux = "sha256-…"; … };`. The option changes the
-tool only; the language version of a module is in its `cue.mod/module.cue`.
+| Setting                                                    | Effect                                                                                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `platformKit.cue.version = "0.18.0";` (default)            | the upstream release binary: a tarball per system from the GitHub releases, with fixed hashes (`devenv/cue-release.nix`) |
+| `platformKit.cue.version = null;`                          | the CUE of nixpkgs                                                                                                       |
+| `platformKit.cue.hashes = { x86_64-linux = "sha256-…"; };` | needed for a version that is not listed                                                                                  |
+
+The option changes the tool only; the language version of a module is in its `cue.mod/module.cue`.
 
 ## Development
 
@@ -196,11 +215,16 @@ devenv test                # what CI runs: treefmt --fail-on-change, scripts/tes
 
 ### Releasing
 
-Tag `vX.Y.Z` (semver; a breaking schema change is `@v1`): `release.yaml` runs the tests and
-`cue mod publish` to `ghcr.io/homelab-selfuryon/platform-kit` with the workflow's `GITHUB_TOKEN`. The
-package must be public for apps to resolve it without credentials. Consumers resolve with
-`CUE_REGISTRY='inline:moduleRegistries: "github.com/homelab-selfuryon": {registry: "ghcr.io/homelab-selfuryon/cue", stripPrefix: true}'` (other modules, `cue.dev/...`, come
-from the default registry).
+Tag `vX.Y.Z` (semver; a breaking schema change is `@v1`). `release.yaml` runs the tests and
+`cue mod publish` to `ghcr.io/homelab-selfuryon/platform-kit` with the workflow's `GITHUB_TOKEN`.
+The package must be public for apps to resolve it without credentials.
+
+Consumers resolve the module with this registry; other modules (`cue.dev/...`) come from the
+default one:
+
+```sh
+CUE_REGISTRY='inline:moduleRegistries: "github.com/homelab-selfuryon": {registry: "ghcr.io/homelab-selfuryon/cue", stripPrefix: true}'
+```
 
 Local end-to-end test without GHCR: `cue mod registry localhost:5077` in the background, then
 `CUE_REGISTRY=github.com/homelab-selfuryon=localhost:5077+insecure cue mod publish v0.1.0`; apps
