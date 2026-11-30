@@ -20,6 +20,13 @@ interface is described in `meta/delivery.md` ("App contract", "Cluster-side name
 
 ## The CUE module
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/homelab-selfuryon/meta/main/diagrams/deploy-cue-dark.png">
+  <img alt="notes-api's deploy.cue (name, team, port, size, public, a Postgres database, allowFrom notes-stats) renders per environment a Deployment and Service, an HTTPRoute with DNS, a CiliumNetworkPolicy, a CloudNativePG Cluster and OpenBao secrets as files; CI signs it and pins it by digest." src="https://raw.githubusercontent.com/homelab-selfuryon/meta/main/diagrams/deploy-cue-light.png">
+</picture>
+
+Every field, with its default:
+
 ```cue
 package deploy
 
