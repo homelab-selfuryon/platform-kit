@@ -144,24 +144,26 @@ needs next to platform-kit; see `rust-app-template/devenv.yaml`):
 
 ```yaml
 inputs:
-  nixpkgs: { url: "github:cachix/devenv-nixpkgs/rolling" }
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling
   git-hooks:
-    {
-      url: "github:cachix/git-hooks.nix",
-      inputs: { nixpkgs: { follows: nixpkgs } },
-    }
+    url: github:cachix/git-hooks.nix
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
   rust-overlay:
-    {
-      url: "github:oxalica/rust-overlay",
-      inputs: { nixpkgs: { follows: nixpkgs } },
-    }
+    url: github:oxalica/rust-overlay
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
   treefmt-nix:
-    {
-      url: "github:numtide/treefmt-nix",
-      inputs: { nixpkgs: { follows: nixpkgs } },
-    }
+    url: github:numtide/treefmt-nix
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
   platform-kit:
-    { url: "github:homelab-selfuryon/platform-kit/v0.1.0", flake: false }
+    url: github:homelab-selfuryon/platform-kit/v0.2.0
+    flake: false
 imports:
   - platform-kit/devenv/rust-app.nix # or cue.nix / base.nix for repositories without Rust
 ```
