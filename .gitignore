@@ -7,3 +7,6 @@ context_gen.cue
 devenv.local.nix
 devenv.local.yaml
 .pre-commit-config.yaml
+
+# scripts/check-apps.sh
+apps-check/

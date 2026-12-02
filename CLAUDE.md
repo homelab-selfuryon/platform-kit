@@ -27,6 +27,7 @@ scripts/test.sh       the CUE tests; scripts/ctx.sh writes a context_gen.cue
 ```sh
 devenv test                           # what CI runs
 devenv shell -- scripts/test.sh       # CUE tests (--update rewrites golden files)
+devenv shell -- scripts/check-apps.sh # every catalog app rendered with origin/main and with this tree (network)
 devenv shell -- treefmt               # format
 devenv shell -- actionlint && devenv shell -- zizmor --offline .github/workflows
 ```

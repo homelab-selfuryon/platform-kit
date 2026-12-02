@@ -1,0 +1,53 @@
+name: Apps
+
+# Run by hand (Actions → Apps → Run workflow, pick the branch or tag): renders every app of the
+# catalog with the module at that ref and at `base`, for every environment the app has, and shows
+# the difference in the job summary. An app that does not render at the ref fails the run.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Branch or tag to compare with"
+        required: true
+        default: main
+
+permissions: {}
+
+env:
+  # nixpkgs revision devenv itself comes from; the tools come from devenv.lock.
+  NIXPKGS_REV: f9a75f41be3a74eab55d3a7679d34ad6cc0da977
+
+jobs:
+  render:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Validate the base ref
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          [[ $BASE =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && $BASE != *..* ]] || { echo "invalid base: $BASE"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
+      - name: Install devenv
+        run: nix profile install "github:NixOS/nixpkgs/${NIXPKGS_REV}#devenv"
+      - name: Render every app at the base and at this ref
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          # A tag is a ref of its own; a branch is compared as the remote-tracking one.
+          if git rev-parse -q --verify "refs/tags/${BASE}" >/dev/null; then base="${BASE}"; else base="origin/${BASE}"; fi
+          {
+            echo "### Apps: ${GITHUB_REF_NAME} compared with ${BASE}"
+            echo '```diff'
+          } >>"$GITHUB_STEP_SUMMARY"
+          # stdout (the diff, failures) goes to the summary too; devenv's own output stays in the log.
+          status=0
+          devenv shell -- scripts/check-apps.sh "$base" | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"

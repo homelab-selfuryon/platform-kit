@@ -115,6 +115,9 @@ Environments (`env/env.cue`), with alpha-01's domain `homelab.ys7.me`:
 | `staging`   | 1             | `<team>-staging` | `<svc>.staging.<domain>`        |
 | `prod`      | 2, with a PDB | `<team>-prod`    | `<svc>.<domain>`                |
 
+Two replicas and a PodDisruptionBudget in `prod` survive a rolling update or a drained node only
+where there is another node: alpha-01 has one, so `prod` is not highly available there.
+
 An app that `calls` another one in `preview` calls the staging instance: there is no sibling in a
 preview namespace. The callee's allowlist does not name preview namespaces, so such a call is
 refused.
@@ -207,11 +210,34 @@ treefmt                    # nixfmt, taplo, cue fmt
 scripts/test.sh            # fmt, vet, render every example in every environment, golden files, bad input
 scripts/test.sh --update   # rewrite testdata/golden after an intended change
 devenv test                # what CI runs: treefmt --fail-on-change, scripts/test.sh, actionlint, zizmor
+scripts/check-apps.sh      # every app of the catalog rendered with main and with this tree, the diff (network)
 ```
 
 - `examples/<x>/deploy.cue` are rendered for `preview` (pr 12), `staging` and `prod`, compared with
   `testdata/golden/<x>/<env>.yaml`.
 - `testdata/invalid/<case>/deploy.cue` must be rejected by `cue vet`.
+
+### Compatibility
+
+`#App` is the API between the platform and the apps, so a release follows these rules:
+
+- Inside `@v0` an update never breaks a `deploy.cue` that the previous release accepted. Fields
+  are only added, with a default, and the values a field accepts only grow.
+- A change that would break one is a new major version (`@v1`, a new module path). `@v0` keeps
+  getting fixes until the apps have moved.
+- A field on its way out stays valid in `@v0`, is marked deprecated in its comment and in the
+  release notes, and goes away only in the next major.
+- Moving apps to a new major is a pull request per app that rewrites its `deploy.cue`.
+
+How a release reaches the apps, and what checks it:
+
+- Renovate brings it to tier-3 apps right away, to tier-2 after 2 days and to tier-1 after 5 (the
+  `.github` preset, from the catalog).
+- Each app's CI renders staging and prod with the old and the new version (`render-diff` in
+  `github-workflows`). Unchanged: Renovate merges it. Changed: the PR waits for a person, the diff
+  is in the job summary.
+- Before a release, by hand: the workflow Apps (Actions → Apps → Run workflow) renders every app of
+  the catalog at the chosen ref and at a base (default `main`) and shows the diff.
 
 ### Releasing
 
