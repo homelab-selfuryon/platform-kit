@@ -43,6 +43,7 @@ app.#App & {
 	port:   8080                       // default 8080; the Service listens on 80
 	size:   "small"                    // small | medium | large (default small)
 	public: true                       // HTTPRoute on the environment's Gateway
+	metrics: true                      // /metrics on METRICS_PORT (9090), scraped by VictoriaMetrics
 	database: postgres: {}             // CloudNativePG cluster, credentials as files
 	secrets: ["example-key"]           // OpenBao kv/<team>/<env>/<name>/<key>, files
 	env: LOG_LEVEL: "info"             // non-secret config only
@@ -81,7 +82,7 @@ scripts/ctx.sh deploy staging                      # writes a context with a dum
 | `Service` `<name>`                    | always     | ClusterIP, port 80 → container port                                                                                                                                                                                                   |
 | `PodDisruptionBudget`                 | prod       | `minAvailable: 1`                                                                                                                                                                                                                     |
 | `HTTPRoute` `<name>`                  | `public`   | parent: Gateway `<env>` in `envoy-gateway-system`, listener `https`                                                                                                                                                                   |
-| `CiliumNetworkPolicy` `<name>`        | always     | ingress from the Gateway (public) and `allowFrom`; egress to DNS, `calls`, `egressFQDN`, the database, the kube-apiserver (`kubeAPI`)                                                                                                 |
+| `CiliumNetworkPolicy` `<name>`        | always     | ingress from the Gateway (public), `allowFrom` and VictoriaMetrics on 9090 (`metrics`); egress to DNS, `calls`, `egressFQDN`, the database, the kube-apiserver (`kubeAPI`)                                                            |
 | `Cluster` `<name>-db` (CloudNativePG) | `database` | 1 instance, storage from `size`, cluster default storage class                                                                                                                                                                        |
 | `CiliumNetworkPolicy` `<name>-db`     | `database` | the database pods live in the same default-deny namespace                                                                                                                                                                             |
 | `SecretProviderClass` `<name>`        | `secrets`  | provider `openbao`, role `<team>-<env>-<name>`, one object per secret                                                                                                                                                                 |
@@ -101,11 +102,12 @@ Mount points in the container:
 
 Environment variables set by the platform (a `deploy.cue` `env` entry may not use these names):
 
-| Variable                                 | When                  | Value                                                          |
-| ---------------------------------------- | --------------------- | -------------------------------------------------------------- |
-| `PORT`, `APP_ENV`, `APP_VERSION`         | always                |                                                                |
-| `AUTH_AUDIENCE`, `AUTH_ALLOWED_SUBJECTS` | `allowFrom` not empty | the app name; `system:serviceaccount:<ns>:<service>` per entry |
-| `<CALLEE>_URL`                           | each entry of `calls` | `http://<callee>.<namespace>.svc.cluster.local`                |
+| Variable                                 | When                  | Value                                                             |
+| ---------------------------------------- | --------------------- | ----------------------------------------------------------------- |
+| `PORT`, `APP_ENV`, `APP_VERSION`         | always                |                                                                   |
+| `AUTH_AUDIENCE`, `AUTH_ALLOWED_SUBJECTS` | `allowFrom` not empty | the app name; `system:serviceaccount:<ns>:<service>` per entry    |
+| `METRICS_PORT`                           | `metrics`             | `9090`, the container port `metrics`: serve `/metrics` there only |
+| `<CALLEE>_URL`                           | each entry of `calls` | `http://<callee>.<namespace>.svc.cluster.local`                   |
 
 Environments (`env/env.cue`), with alpha-01's domain `homelab.ys7.me`:
 

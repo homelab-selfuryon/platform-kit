@@ -70,15 +70,19 @@ import (
 	size: *"small" | envdef.#Size
 	// public renders an HTTPRoute on the environment's Gateway.
 	public: *false | bool
+	// metrics: the app serves Prometheus metrics at /metrics on a second port, METRICS_PORT
+	// (#Cluster.metricsPort), which VictoriaMetrics scrapes and nothing else reaches: not the
+	// Service, not the Gateway, not other apps.
+	metrics: *false | bool
 	// database renders a CloudNativePG cluster; credentials are files under
 	// /var/run/secrets/db/.
 	database?: postgres: {}
 	// secrets are keys under kv/<team>/<env>/<name>/ in OpenBao, mounted as
 	// files in /var/run/secrets/app/<key>.
 	secrets: *[] | [...=~"^[A-Za-z0-9._-]{1,64}$"]
-	// env is non-secret configuration. PORT, APP_ENV, APP_VERSION, AUTH_AUDIENCE and
-	// AUTH_ALLOWED_SUBJECTS are set by the platform.
-	env: {[=~"^[A-Z][A-Z0-9_]*$" & !~"^(PORT|APP_ENV|APP_VERSION|AUTH_AUDIENCE|AUTH_ALLOWED_SUBJECTS)$"]: string}
+	// env is non-secret configuration. PORT, APP_ENV, APP_VERSION, AUTH_AUDIENCE,
+	// AUTH_ALLOWED_SUBJECTS and METRICS_PORT are set by the platform.
+	env: {[=~"^[A-Z][A-Z0-9_]*$" & !~"^(PORT|METRICS_PORT|APP_ENV|APP_VERSION|AUTH_AUDIENCE|AUTH_ALLOWED_SUBJECTS)$"]: string}
 	network: {
 		// allowFrom: apps that may reach this one.
 		allowFrom: *[] | [...#Peer]
@@ -93,6 +97,8 @@ import (
 
 	// Duplicate secrets would collide as file names.
 	_uniqueSecrets: true & list.UniqueItems(secrets)
+	// The metrics port is fixed; the app port must differ.
+	if metrics {port: !=#Cluster.metricsPort}
 
 	// context is written by CI.
 	context?: #Context
@@ -108,6 +114,7 @@ import (
 	let _port = port
 	let _size = size
 	let _public = public
+	let _metrics = metrics
 	let _secrets = secrets
 	let _env = env
 	let _network = network
@@ -120,6 +127,7 @@ import (
 				port:    _port
 				size:    _size
 				public:  _public
+				metrics: _metrics
 				secrets: _secrets
 				env:     _env
 				network: _network
@@ -194,7 +202,8 @@ import (
 
 	// ------------------------------------------------------------- env vars
 	_platformEnv: {
-		PORT:        "\(_port)"
+		PORT: "\(_port)"
+		if in.metrics {METRICS_PORT: "\(#Cluster.metricsPort)"}
 		APP_ENV:     _ctx.env
 		APP_VERSION: _ctx.version
 		// Verification of callers' tokens (see rust-app-template).
@@ -307,8 +316,11 @@ import (
 						name:            "app"
 						image:           _ctx.image
 						imagePullPolicy: "IfNotPresent"
-						ports:           [{name: "http", containerPort: _port, protocol: "TCP"}]
-						env:             [for k, v in _allEnv {name: k, value: v}]
+						ports: [
+							{name: "http", containerPort: _port, protocol: "TCP"},
+							if in.metrics {name: "metrics", containerPort: #Cluster.metricsPort, protocol: "TCP"},
+						]
+						env: [for k, v in _allEnv {name: k, value: v}]
 						securityContext: {
 							privileged:               false
 							allowPrivilegeEscalation: false
@@ -455,6 +467,10 @@ import (
 					}]
 					toPorts: [{ports: [{port: "\(_port)"}]}]
 				},
+				if in.metrics {
+					fromEndpoints: [{matchLabels: {"k8s:io.kubernetes.pod.namespace": #Cluster.metricsNamespace}}]
+					toPorts:       [{ports: [{port: "\(#Cluster.metricsPort)"}]}]
+				},
 			]
 			if len(_in) > 0 {
 				ingress: _in
@@ -536,6 +552,9 @@ import (
 	openbaoMount:     "kubernetes"
 	openbaoKV:        "kv"
 	cnpgNamespace:    "cnpg-system"
+	// VictoriaMetrics scrapes the metrics port of apps with `metrics: true`.
+	metricsNamespace: "victoria-metrics-system"
+	metricsPort:      9090
 	// ClusterImageCatalog of PostgreSQL images and the major version apps run.
 	postgresCatalog: "postgresql"
 	postgresMajor:   19
