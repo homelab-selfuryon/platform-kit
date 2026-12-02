@@ -183,6 +183,8 @@ spec:
         - env:
             - name: PORT
               value: "9000"
+            - name: METRICS_PORT
+              value: "9090"
             - name: APP_ENV
               value: staging
             - name: APP_VERSION
@@ -206,6 +208,9 @@ spec:
           ports:
             - containerPort: 9000
               name: http
+              protocol: TCP
+            - containerPort: 9090
+              name: metrics
               protocol: TCP
           readinessProbe:
             failureThreshold: 3
@@ -345,6 +350,13 @@ spec:
       toPorts:
         - ports:
             - port: "9000"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: victoria-metrics-system
+      toPorts:
+        - ports:
+            - port: "9090"
               protocol: TCP
   egress:
     - toEndpoints:
